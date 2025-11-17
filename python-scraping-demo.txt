@@ -1,0 +1,139 @@
+import requests
+from bs4 import BeautifulSoup
+import json
+import re
+import sys
+
+def fetch_webpage(url):
+    """
+    Fetches the HTML content of the provided URL.
+    """
+    try:
+        # Add a User-Agent to look like a real browser
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
+        response = requests.get(url, headers=headers, timeout=10)
+        response.raise_for_status()
+        return response.text
+    except requests.RequestException as e:
+        print(f"Error fetching page: {e}")
+        return None
+
+def clean_value(value):
+    """Removes unnecessary whitespace and characters."""
+    if value:
+        return value.strip()
+    return None
+
+def extract_data(html_content):
+    """
+    Parses the HTML and extracts telescope specifications based on German keywords.
+    Returns a clean Python dictionary.
+    """
+    soup = BeautifulSoup(html_content, 'html.parser')
+    data = {}
+
+    # NOTE: The selectors below are placeholders. 
+    # In a real scenario, these class names would match the target website's CSS.
+    # Example: Finding all rows in a specification table
+    # Assuming a structure like: <div class="spec-row"><div class="label">...</div><div class="value">...</div></div>
+    
+    # Looking for specification containers (Adjust selector for target site)
+    # Using a generic approach finding all divs that might contain label/value pairs
+    potential_rows = soup.find_all('div', class_='product-spec-row') 
+
+    for row in potential_rows:
+        # Extract Label and Value (Adjust selectors based on actual HTML structure)
+        label_div = row.find('div', class_='spec-label')
+        value_div = row.find('div', class_='spec-value')
+
+        if not label_div or not value_div:
+            continue
+
+        label = label_div.get_text(strip=True)
+        value = value_div.get_text(strip=True)
+
+        # --- Mapping Logic (German Label -> Clean JSON Key) ---
+
+        if "Typ" in label:
+            # Example: Reflektor -> Reflector
+            if "Reflektor" in value:
+                data["telescope_type"] = "Reflector"
+            elif "Refraktor" in value:
+                data["telescope_type"] = "Refractor"
+            else:
+                data["telescope_type"] = value
+
+        elif "Bauart" in label:
+            data["optical_design"] = value
+
+        elif "Öffnung" in label and "(mm)" in label:
+            data["aperture_mm"] = clean_value(value)
+
+        elif "Brennweite" in label:
+            data["focal_length_mm"] = clean_value(value)
+
+        elif "Öffnungsverhältnis" in label:
+            # Converts comma to dot for standard JSON format
+            data["f_ratio"] = value.replace(',', '.')
+
+        elif "Auflösungsvermögen" in label:
+            data["resolving_power"] = value.replace(',', '.')
+
+        elif "Gewicht" in label:
+            # Extract numeric value for weight
+            weight = value.replace(',', '.')
+            data["weight_kg"] = weight
+
+        elif "GoTo Steuerung" in label:
+            data["has_goto_control"] = True if "ja" in value.lower() else False
+
+        elif "Montierungstyp" in label:
+            data["mount_type"] = value
+
+        elif "Anschluss (okularseitig)" in label:
+             # Standardize inches 
+             data["eyepiece_connection_inch"] = value.replace('"', '').replace(',', '.').strip()
+
+    return data
+
+def main():
+    print("--- Telescope Data Scraper (Portfolio Demo) ---")
+    print("Note: This script is a template. CSS selectors must be adjusted to the specific target site.")
+    
+    url = input("Please enter a URL to scrape (or press Enter for a dummy test): ")
+    
+    if not url:
+        # Dummy HTML for demonstration purposes so the script produces output without a real URL
+        print("\nNo URL provided. Using dummy HTML for demonstration...")
+        dummy_html = """
+        <div class="product-spec-row">
+            <div class="spec-label">Typ</div><div class="spec-value">Reflektor</div>
+        </div>
+        <div class="product-spec-row">
+            <div class="spec-label">Brennweite</div><div class="spec-value">1000</div>
+        </div>
+        <div class="product-spec-row">
+            <div class="spec-label">Öffnung (mm)</div><div class="spec-value">200</div>
+        </div>
+        """
+        extracted_data = extract_data(dummy_html)
+    else:
+        html_content = fetch_webpage(url)
+        if html_content:
+            extracted_data = extract_data(html_content)
+        else:
+            sys.exit(1)
+
+    # Output the clean JSON
+    json_output = json.dumps(extracted_data, indent=4, ensure_ascii=False)
+    print("\nExtracted Data (JSON):")
+    print(json_output)
+
+    # Optional: Save to file
+    # with open('telescope_data.json', 'w', encoding='utf-8') as f:
+    #     f.write(json_output)
+
+if __name__ == "__main__":
+    main()
